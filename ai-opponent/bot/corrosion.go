@@ -481,7 +481,8 @@ func (d *corrosionPosition) planWave(p *Policy) {
 	// Reaching the target with several reloads is equivalent to having
 	// accumulated the same elements outright. Do not count a newly summoned
 	// horizontal partner as if it had already produced those elements.
-	if !e.Committed && (e.Peak >= 14 || e.Liquid >= 10 && budget >= 15) {
+	concentrated := d.earthRamp() && e.Load >= earthWaveLoad && d.strongest >= 4 && budget >= earthWaveLoad
+	if !e.Committed && (e.Peak >= 14 || e.Liquid >= 10 && budget >= 15 || concentrated) {
 		p.commitOffense()
 		d.economy.Committed = true
 	}
@@ -496,6 +497,14 @@ func (d corrosionPosition) wantsAttacks() bool {
 }
 
 func (d corrosionPosition) earthLearn(c *card) int {
+	score := d.corrosionLearn(c)
+	if d.bigEarth {
+		return d.earthSkillPriority(c, score)
+	}
+	return score
+}
+
+func (d corrosionPosition) corrosionLearn(c *card) int {
 	// These sorceries grow the board, find the next resource cards and
 	// exploit a concentrated load. They belong to the opening plan.
 	switch c.Number {

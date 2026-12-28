@@ -5,6 +5,70 @@ import (
 	"sort"
 )
 
+const (
+	earthResonance = "3421013"
+	earthWaveLoad  = 12
+)
+
+// Small pairwise ranker on top of the ArcaneCoach opening. Columns use the
+// same two stages as planStage. Scores are rounded 100 * Bradley-Terry
+// coefficients, with a unit L2 penalty. See README for the training pairs.
+var earthSkillPreference = map[string][2]int{
+	"3021004":      {34, -65},
+	corStrike:      {18, 35},
+	corReset:       {14, -85},
+	"3421005":      {-79, -101},
+	corGrowth:      {117, -177},
+	corShaker:      {-34, 151},
+	earthResonance: {0, 151},
+	corInsight:     {22, -115},
+	corRock:        {-34, 53},
+	corEcho:        {-60, 151},
+}
+
+// The two examples were resource races. Against a fire hero we need the
+// original defensive timing. Only use the publicly visible hero here.
+func (d corrosionPosition) earthRamp() bool {
+	return d.bigEarth && (d.Opponent.Hero == nil || d.Opponent.Hero.Category != "火")
+}
+
+// Apply the same value to a learned skill and a candidate replacement.
+// Keep the opening plan on a poor board even after turn three.
+func (d corrosionPosition) earthSkillPriority(c *card, base int) int {
+	weights, known := earthSkillPreference[c.Number]
+	if !known {
+		return base
+	}
+	if c.Number == corInsight && d.You.DeckCount == 0 &&
+		dawnFind(d.You.units(), corDeer) == nil && (d.space == 0 || dawnFind(d.You.units(), corLizard) == nil) {
+		return 0
+	}
+	if !d.earthRamp() || d.underFire && corrosionSpells(d.You) == 0 && !c.Sorcery && base >= 900 {
+		return base
+	}
+	if planStage(d.state) == 0 || d.economy.Load < earthWaveLoad && !d.stalled {
+		if base == 0 {
+			return 0
+		}
+		return max(0, base+weights[0]/2)
+	}
+	if c.Sorcery {
+		if base == 0 {
+			return 0
+		}
+		// Keep an affordable reset while the first concentrated load is
+		// financing the transition, then release the slot for the fifth spell.
+		if c.Number == corReset && d.strongest >= 4 && corrosionSpells(d.You) < 4 {
+			return base + weights[1]
+		}
+		return max(0, min(base, 600)+weights[1])
+	}
+	if c.DefenseOnly {
+		return max(0, base+weights[1])
+	}
+	return 760 + weights[1]
+}
+
 // McGee can turn a six-cost companion into a four-cost opening. Use the
 // effective price, not a second copy of his discount or a scripted turn.
 func (p *Policy) bigEarthMain(s state, opts map[string]game.DecisionCard) Decision {
@@ -80,7 +144,7 @@ func (d corrosionPosition) bigEarthGrowth(moves *dawnMoves) {
 			}
 			continue
 		case "2421002":
-			if tapped != nil && sum(tapped.Gain) >= 3 && (d.needRefresh(tapped, c.Cost) || d.space > 0 && d.companions > 0 && sum(d.available) < 5) {
+			if tapped != nil && sum(tapped.Gain) >= 2 && (d.needRefresh(tapped, c.Cost) || d.space > 0 && d.companions > 0 && sum(d.available) < 5) {
 				score = 838
 			}
 		case "2421003":
@@ -93,6 +157,9 @@ func (d corrosionPosition) bigEarthGrowth(moves *dawnMoves) {
 			}
 		case "2421006":
 			score = 520 + 90*sum(c.Gain) - 22*sum(c.Cost) + 12*planRating(d.state, c)
+			if d.earthRamp() {
+				score += 150
+			}
 		case "2421014":
 			score = 895
 		}
@@ -128,7 +195,8 @@ func (d corrosionPosition) applyBigEarthPlan(moves dawnMoves) {
 		if c.Position == nil {
 			m.score += bigearthPlan.offsets[c.Number][planStage(d.state)]
 		}
-		if m.move.Action == "summon" && c.Life >= 3 && c.Number != "1011003" {
+		screen := !d.earthRamp() || c.Number == corBear || d.partners == 0 || d.underFire && d.You.front() > 0
+		if m.move.Action == "summon" && c.Life >= 3 && c.Number != "1011003" && screen {
 			for _, col := range []int{1, 0, 2} {
 				if d.You.Units[col][0] == nil {
 					m.move = dawnSummon(c, game.Position{Col: col, Row: 0})
@@ -144,7 +212,7 @@ func (d corrosionPosition) bigEarthSpare(p *Policy) (Decision, bool) {
 	d.contenderAttacks(&moves, &bigearthPlan)
 	scores := bigearthPlan.learnScores(d.dawnPosition)
 	for _, c := range d.You.Pool {
-		if c != nil && c.Sorcery && d.earthLearn(c) <= 0 {
+		if c != nil && (c.Sorcery || d.earthRamp()) && d.earthLearn(c) <= 0 {
 			delete(scores, c.Number)
 		}
 	}
