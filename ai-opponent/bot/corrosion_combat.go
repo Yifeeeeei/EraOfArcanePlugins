@@ -19,6 +19,13 @@ func (d corrosionPosition) combat(moves *dawnMoves) {
 				hits = append(hits, game.DecisionImpact{InstanceID: id, Damage: amount})
 			}
 			result := d.damageValue(hits)
+			if d.earthRamp() {
+				for _, hit := range hits {
+					if h := d.Opponent.Hero; h != nil && hit.InstanceID == h.ID {
+						result.points += 65 * min(h.Life, hit.Damage)
+					}
+				}
+			}
 			// Don't start trading spells while we're still developing. The
 			// exceptions are a finish or removing an immediate lethal threat.
 			rescue := false
@@ -76,6 +83,15 @@ func (d corrosionPosition) combat(moves *dawnMoves) {
 				continue
 			}
 			cost, boosts, ok := d.attackBudget(c, target, 0, nil)
+			if d.earthRamp() && !result.lethal && c.Number != earthResonance {
+				// Probe with a single spell before committing our board clear
+				// or piercing finisher to a lesser attack.
+				for _, id := range boosts {
+					if b := d.You.find(id); b != nil && (b.Number == earthResonance || b.Number == corShaker) {
+						ok = false
+					}
+				}
+			}
 			if ok {
 				moves.add(dawnCast(c, target, nil, boosts), cost, score-8*sum(cost)-30*len(boosts), "施放"+c.Name+"，按可见防御和命中收益选择目标")
 			} else if target.Power > 0 && d.payable(target.Cost) {
@@ -93,6 +109,9 @@ func (d corrosionPosition) combat(moves *dawnMoves) {
 					}
 				}
 				if d.economy.Committed || d.stalled || result.lethal {
+					if d.earthRamp() && c.Number == earthResonance && !result.lethal {
+						probe = 500
+					}
 					moves.add(dawnCast(c, target, nil, nil), target.Cost, probe, "以"+c.Name+"消耗对手防御")
 				}
 			}

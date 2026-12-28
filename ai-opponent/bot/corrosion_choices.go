@@ -142,6 +142,11 @@ func (p *Policy) corrosionChoice(s state, opts map[string]game.DecisionCard) (De
 			score = corrosionLoadCost(s.You.find(text(raw["source_instance_id"])), text(raw["load_element"]))
 		case "natural_echo_remove_load":
 			score = corrosionLoadCost(c, "地")
+			// One small source pays for Echo, two pay for Strike. Avoid
+			// breaking up the only exact defense payment if McGee can spare one.
+			if p.profile == BigEarthProfileID && c != nil && c.Type == "人物" && c.Horizontal && c.Gain["地"] >= 4 {
+				score = 58
+			}
 		case "emerald_fruit_element":
 			if id == "暗" {
 				score = 90
