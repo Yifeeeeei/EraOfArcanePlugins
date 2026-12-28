@@ -54,6 +54,20 @@ func (d dawnPosition) addItemMoves(moves *dawnMoves) {
 			if c.CanPlace && (d.nextLight < 9 || d.space <= 2) {
 				moves.add(action("equip", map[string]any{"instance_id": c.ID}), c.Cost, 494, "装备黄金龙骨补光负载和后续手牌")
 			}
+		case dawnCrystal:
+			if !c.CanPlace {
+				continue
+			}
+			score := 425
+			if d.companions == 0 || d.space == 0 {
+				score = 530
+			}
+			// Equip before the first hit only if both fit the same budget.
+			if d.dawn != nil && d.options[d.dawn.ID].CanCast && d.payable(plus(c.Cost, d.options[d.dawn.ID].UseCost)) &&
+				len(d.Opponent.units()) > 1 && !d.heroAtRisk() {
+				score = 735
+			}
+			moves.add(action("equip", map[string]any{"instance_id": c.ID}), c.Cost, score, "闪耀水晶让群体命中同时晕眩多个敌人")
 		case dawnPanacea:
 			mode, score := d.panaceaMode(c)
 			moves.add(use, c.Cost, score, "万灵药："+dawnPanaceaReason(mode))
@@ -285,6 +299,10 @@ func (d dawnPosition) keepValue(c *card) int {
 		return value
 	}
 	switch c.Number {
+	case dawnUnity:
+		return 475
+	case dawnCrystal:
+		return 360
 	case dawnPanacea:
 		return 530
 	case dawnRune:
@@ -357,6 +375,10 @@ func (d dawnPosition) choiceValue(c *card, raw map[string]any, fallback int) int
 		}
 		return 0
 	case "life_flower_buff", "lone_star_guardian_life":
+		// ArcaneCoach zz_life.go protects against a sudden fire volley.
+		if u.Type == "人物" && d.Opponent.Hero != nil && d.Opponent.Hero.Category == "火" {
+			return 1800
+		}
 		if d.healthNeeded(u) == u.Life {
 			if u.Type == "人物" {
 				return 1800

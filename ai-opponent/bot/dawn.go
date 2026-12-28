@@ -27,9 +27,11 @@ const (
 	dawnPanacea     = "2511001"
 	dawnRune        = "2521002"
 	dawnRebirth     = "2521005"
+	dawnCrystal     = "2521010"
 	dawnStar        = "2521101"
 	dawnBone        = "2521104"
 	dawnAngelPrayer = "2521110"
+	dawnUnity       = "2521112"
 	dawnHealing     = "3521001"
 	dawnBarrier     = "3521003"
 	dawnCleave      = "3521006"
@@ -39,6 +41,7 @@ const (
 	dawnBlessing    = "3521014"
 	dawnGospel      = "3521101"
 	dawnMissile     = "3521103"
+	dawnReturn      = "3521106"
 	dawnHope        = "3501001"
 	dawnAttackPower = 9
 )
@@ -213,13 +216,17 @@ func (p *Policy) dawnMain(s state, opts map[string]game.DecisionCard) Decision {
 		}
 		planned := c.ID == p.dawnFollowUp
 		if planned {
-			score = 990
+			// The previous spell cleared a friendly slot and prepaid this
+			// summon. Preserve that commitment across learned re-ranking.
+			score = 1000
 		}
 		if pos, ok := d.placement(c, ""); ok && (planned || d.lastSpaceUseful(c)) {
 			moves.add(dawnSummon(c, pos), c.Cost, score, "破晓光召唤："+c.Name)
 		}
 	}
 	d.addSelfClear(&moves)
+	moves = p.coachRank(d, moves, 100)
+	d.childBeforeHealer(moves)
 	sort.SliceStable(moves, func(i, j int) bool { return moves[i].score > moves[j].score })
 	if p.steps < 100 {
 		for _, m := range moves {
@@ -243,6 +250,38 @@ func (p *Policy) dawnMain(s state, opts map[string]game.DecisionCard) Decision {
 		}
 	}
 	return Decision{action("end_turn", nil), "破晓光结束回合，保留后续负载与防守"}
+}
+
+// ArcaneCoach zz_child.go applies this ordering after self-play scoring.
+// Keep an immediate rescue but use entry healing to trigger 神圣之子 when
+// possible. Its first life gain can also produce a light load.
+func (d dawnPosition) childBeforeHealer(moves dawnMoves) {
+	for _, u := range d.You.units() {
+		if u.Number == dawnChild && !u.UltimateUsed {
+			return
+		}
+	}
+	child, healer := -1, 0
+	for i, m := range moves {
+		if m.move.Action != "summon" || !d.payable(m.cost) {
+			continue
+		}
+		c := d.You.find(text(m.move.Data["instance_id"]))
+		if c == nil {
+			continue
+		}
+		switch c.Number {
+		case dawnChild:
+			child = i
+		case dawnFlower, dawnGuardian:
+			if m.score < 1000 {
+				healer = max(healer, m.score)
+			}
+		}
+	}
+	if child >= 0 && healer >= moves[child].score {
+		moves[child].score = healer + 1
+	}
 }
 
 func dawnSummon(c *card, pos game.Position) game.ActionMessage {
@@ -365,6 +404,11 @@ func (d dawnPosition) addSkillMoves(moves *dawnMoves, delayed *card, cycled map[
 			continue
 		}
 		score := d.skillValue(c)
+		if d.space > 1 && d.companions > 0 && (c.Number == dawnMoon || c.Number == dawnBarrier || c.Number == dawnShelter) && !d.heroAtRisk() {
+			// Build load and Dawn's power first. Learn a purely defensive
+			// spell with spare elements before the enemy gets a real threat.
+			score = min(score, 330)
+		}
 		if score == 0 {
 			continue
 		}
@@ -436,6 +480,19 @@ func (d dawnPosition) skillValue(c *card) int {
 	case dawnBlessing:
 		if d.supportValue(c) > 0 && d.nextLight < 9 {
 			return 380
+		}
+	case dawnReturn:
+		// Learn the second area spell once the board supplies both power
+		// and the income to use it. A crowded front can also block Dawn.
+		if d.nextLight >= 7 && (d.space <= 4 || d.companions == 0) {
+			for _, target := range d.options[c.ID].Targets {
+				if len(target.Impacts) >= 2 && target.Power >= 6 {
+					return 495
+				}
+			}
+			if d.canPressure() {
+				return 410
+			}
 		}
 	case dawnCleave, dawnGospel, dawnMissile:
 		if ownTurn(d.state) >= 4 && d.nextLight >= 6 && d.hasUsefulLateSpell(c) {
