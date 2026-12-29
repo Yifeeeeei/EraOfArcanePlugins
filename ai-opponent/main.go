@@ -14,7 +14,7 @@ import (
 //go:embed catalog.json
 var catalog []byte
 
-const version = "1.1.1"
+const version = "1.1.2"
 
 type request struct {
 	Version     string

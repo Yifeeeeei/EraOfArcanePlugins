@@ -4,7 +4,7 @@
 
 ## ai-opponent
 
-1.1.1 版调整大哥地的学技、负载调度和进攻时机。九套对手的标识和预组保持不变，对应 ArcaneDecks 的 `536655b6` 版本。冒险关卡、新手教程和游戏规则由游戏主仓库维护。
+1.1.2 版兼容雷光战士的可选入场奖励。雷光气会按装备件数领取奖励，同时兼容旧版必选规则。九套对手的标识和预组保持不变，对应 ArcaneDecks 的 `536655b6` 版本。冒险关卡、新手教程和游戏规则由游戏主仓库维护。
 
 进入 ai-opponent 目录，使用 Go 1.26.1 或更高版本。
 
@@ -14,7 +14,7 @@ go test ./...
 go vet ./...
 ```
 
-默认只监听 127.0.0.1:9123。启动游戏时使用 -plugins ../plugins/local.json。也可单独构建容器 `docker build -t official-ai:1.1.1 .`。只在隔离网络提供服务，容器内监听 9123。服务没有数据库或公网依赖。使用精确版本配置时，请将新的插件地址和版本一起切换，待原有对局结束再停止旧实例。
+默认只监听 127.0.0.1:9123。启动游戏时使用 -plugins ../plugins/local.json。也可单独构建容器 `docker build -t official-ai:1.1.2 .`。只在隔离网络提供服务，容器内监听 9123。服务没有数据库或公网依赖。使用精确版本配置时，请将新的插件地址和版本一起切换，待原有对局结束再停止旧实例。
 
 策略来自 [EraOfArcaneGame 68259ea](https://github.com/Yifeeeeei/EraOfArcaneGame/tree/68259eab020925df1f44c86177e1615296685a41/server/bot)。Go 模块锁定该提交的观测类型和测试引擎，首次构建需要访问 GitHub。游戏进程和插件之间只传输 HTTP JSON，无需共同检出源码。更新策略后检查 catalog.json、bot/profile.go、main.go 声明的版本和支持范围。内存状态由主机按席位回传，修改 Policy 字段时同步检查 bot/memory.go。
 

@@ -225,6 +225,28 @@ func TestThunderlightWarriorBalancesFrontAndLoad(t *testing.T) {
 	}
 }
 
+func TestThunderlightWarriorTakesAllOptionalRewards(t *testing.T) {
+	e, p := thunderScenario(t)
+	player := e.State.Players[0]
+	for i, n := range []string{"2321101", "2321104", "2321105"} {
+		player.Equipment[i] = game.NewCardInstance(cards.PlayableCardDB[n], 0, 1)
+	}
+	handCard(t, e, "1321111")
+	player.Elements["气"], player.Elements["光"] = 10, 10
+	applyNext(t, e, p)
+	pa := e.State.PendingAction
+	if pa == nil || pa.Type != "thunderlight_warrior_rewards" || pa.MaxSelect < 2 {
+		t.Fatalf("expected multiple warrior rewards, got %+v", pa)
+	}
+	// Exercise the optional choice even on the pinned pre-ruling engine.
+	pa.MinSelect = 0
+	d := applyNext(t, e, p)
+	chosen, _ := d.Action.Data["selected"].([]any)
+	if len(chosen) != pa.MaxSelect {
+		t.Fatalf("selected %v, want %d rewards", d.Action.Data["selected"], pa.MaxSelect)
+	}
+}
+
 func TestThunderlightPierceThreatAndLowHeroPriorities(t *testing.T) {
 	for _, life := range []int{6, 2} {
 		e, p := thunderScenario(t)
