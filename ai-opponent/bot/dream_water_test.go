@@ -175,6 +175,43 @@ func TestDreamSeeksWallKeeperOnlyUnderSpellPressure(t *testing.T) {
 	}
 }
 
+func TestDreamDefendsChipDamageWhenRiversCanRecoverTheLoad(t *testing.T) {
+	for _, tc := range []struct{ source, want string }{
+		{dreamFish, "defend"},
+		{dreamMammoth, "no_defend"},
+	} {
+		t.Run(tc.source, func(t *testing.T) {
+			e := scenario(t)
+			e.State.CurrentTurn = 1
+			defender := e.State.Players[0]
+			life := defender.Hero.CurrentLife
+			put(t, e, dreamRivers, 0, 0, 0)
+			source := put(t, e, tc.source, 0, 0, 2)
+			strike := put(t, e, dreamIcicle, 1, 0, 0)
+			e.State.Players[1].Elements["水"] = 1
+			cast := action("cast_spell", map[string]any{"instance_id": strike.InstanceID, "target_type": "unit", "target_col": 1, "target_row": 1})
+			if err := e.HandleAction(1, cast); err != nil {
+				t.Fatal(err)
+			}
+			p, _ := NewForProfile(DreamWaterProfileID)
+			d := next(t, e, p, 0)
+			if d.Action.Action != tc.want {
+				t.Fatalf("want %s against a one-damage hit, got %+v", tc.want, d)
+			}
+			if err := e.HandleAction(0, d.Action); err != nil {
+				t.Fatal(err)
+			}
+			if tc.want == "defend" {
+				if defender.Hero.CurrentLife != life || !source.IsHorizontal || defender.Elements["水"] != 1 {
+					t.Fatal("the fish should fund a defense that protects the hero and returns one water")
+				}
+			} else if source.IsHorizontal || defender.Hero.CurrentLife != life-1 {
+				t.Fatal("keep the three-water source ready instead of spending it on one damage")
+			}
+		})
+	}
+}
+
 func TestDreamUsesOneDedicatedDefenseToBoostAnotherInDuel(t *testing.T) {
 	e := scenario(t)
 	e.State.CurrentTurn = 1

@@ -1,0 +1,93 @@
+package bot
+
+import (
+	"testing"
+
+	"eraofarcane/game"
+)
+
+func TestFireOpensWithFireball(t *testing.T) {
+	e, p := contenderTable(t, TournamentFireProfileID)
+	ps := e.State.Players[0]
+	ps.Hero.IsHorizontal = true
+	ps.Elements["火"] = 2
+	ps.SkillPool = []*game.CardInstance{
+		dawnTestCard(firePassion, 0), dawnTestCard("3121012", 0), dawnTestCard(fireBall, 0),
+	}
+	playDawnDecision(t, e, p, 0, "learn_skill")
+	if got := ps.Skills[0].Card.Number; got != fireBall {
+		t.Fatalf("expected Fireball before setup, learned %s", got)
+	}
+}
+
+func TestFireSavesSetupForMultipleAttacks(t *testing.T) {
+	e, p := contenderTable(t, TournamentFireProfileID)
+	ps := e.State.Players[0]
+	ps.Elements["火"] = 6
+	ball := put(t, e, fireBall, 0, 0, 0)
+	ps.Skills[1] = dawnTestCard(firePassion, 0)
+	ps.Skills[1].IsHorizontal = false
+	d := playDawnDecision(t, e, p, 0, "cast_spell")
+	if d.Action.Data["instance_id"] != ball.InstanceID {
+		t.Fatalf("spent setup on a single shot: %+v", d)
+	}
+}
+
+func TestFireVolleySharesBudgetAndReservesBoosts(t *testing.T) {
+	fire := func(n int) map[string]int { return map[string]int{"火": n} }
+	d := dawnPosition{available: fire(4), options: map[string]game.DecisionCard{}}
+	for _, id := range []string{"main", "boost", "scroll"} {
+		c := &card{ID: id, Category: "火", Scroll: id == "scroll"}
+		if c.Scroll {
+			d.You.Hand = append(d.You.Hand, c)
+		} else {
+			d.You.Skills = append(d.You.Skills, c)
+		}
+		d.options[id] = game.DecisionCard{
+			CanCast: true, CanUseItem: true,
+			Targets: []game.DecisionTarget{{Damage: 1, Cost: fire(1)}},
+		}
+	}
+	var attacks dawnMoves
+	attacks.add(dawnCast(d.You.Skills[0], game.DecisionTarget{}, nil, []string{"boost"}), fire(2), 1, "")
+	if got := d.fireVolley(fire(1), &attacks[0]); got != 2 {
+		t.Fatalf("expected a boosted hit and a scroll, got %d attacks", got)
+	}
+	if got := d.fireVolley(fire(2), &attacks[0]); got != 1 {
+		t.Fatalf("setup left no fire for the scroll, got %d attacks", got)
+	}
+	if got := d.fireVolley(fire(3), &attacks[0]); got != 0 {
+		t.Fatalf("setup left too little fire to pay for the boosted hit, got %d attacks", got)
+	}
+	d.You.Hand[0].Number = "2121112"
+	if got := d.fireVolley(nil, &attacks[0]); got != 1 {
+		t.Fatalf("counted an area scroll the attack plan would hold, got %d attacks", got)
+	}
+	d.You.Hand[0].Number = "2121011"
+	delete(d.options, "scroll")
+	if got := d.fireVolley(nil, &attacks[0]); got != 1 {
+		t.Fatalf("reused main, boost or unavailable scroll, got %d attacks", got)
+	}
+}
+
+func TestPrimalFlameExilesSpentPassionAndPreservesReadySpells(t *testing.T) {
+	p := Policy{profile: TournamentFireProfileID}
+	s := state{Pending: &pending{Type: "primal_divine_flame_exile", Max: 1}}
+	s.You.DeckCount = 10
+	passion := &card{ID: "passion", Number: firePassion, Sorcery: true}
+	s.You.Skills = []*card{{ID: "ray", Number: "3121003"}, passion}
+	for _, c := range s.You.Skills {
+		s.Pending.Candidates = append(s.Pending.Candidates, map[string]any{"instance_id": c.ID})
+	}
+	for _, spent := range []bool{false, true} {
+		passion.Horizontal = spent
+		d, ok := p.contenderChoice(s, nil)
+		if !ok {
+			d = p.choose(s, nil)
+		}
+		ids, ok := d.Action.Data["selected"].([]any)
+		if !ok || (spent && (len(ids) != 1 || ids[0] != passion.ID)) || (!spent && len(ids) != 0) {
+			t.Fatalf("spent=%v, unexpected sacrifice: %+v", spent, d)
+		}
+	}
+}

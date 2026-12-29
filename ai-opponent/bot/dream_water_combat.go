@@ -394,13 +394,16 @@ func (p *Policy) dreamDefend(s state, opts map[string]game.DecisionCard) Decisio
 	}
 	if hero := s.You.Hero; hero != nil {
 		if hit := opts[hero.ID].Incoming; hit != nil && hit.Damage+hit.Burn > 0 {
+			// Repeated small hits matter before a lethal follow-up is visible.
+			// A single hit merits a cheap defense, not a large overdraft.
+			risk += 14
 			followUp := dreamPublicFollowUp(s)
 			if followUp > 0 && hero.Life-hit.Damage-hit.Burn-hero.Statuses[game.StatusBurn] <= followUp+1 {
 				risk += 35
 			}
 		}
 	}
-	if risk < 26 {
+	if risk < 14 {
 		return decline
 	}
 	if heart := dawnFind(s.You.Equipment, dreamHeart); heart != nil && s.You.Hero != nil && s.You.Hero.Life > 0 {
@@ -483,6 +486,10 @@ func (p *Policy) dreamDefenseForPower(s state, opts map[string]game.DecisionCard
 			return
 		}
 		penalty := sum(cost)*4 + 4 + 7*len(boosts)
+		if main.Number == dreamRivers && s.Spell.Skill != nil && s.Spell.Skill.Attack > 0 {
+			// A successful 百川归海 turns the attack back into usable water.
+			penalty -= 8
+		}
 		if main.Number == dreamMind {
 			penalty += 31
 		}

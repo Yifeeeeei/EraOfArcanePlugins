@@ -31,7 +31,10 @@ func (p *Policy) contenderKeep(s state) bool {
 		}
 	}
 	if p.profile == TournamentFireProfileID {
-		return points >= brahmaPlan.keepAt
+		// This list can deploy a cantrip and learn Fireball on four fire.
+		// Meteor then gives Brahma a second shot that can reach the rear.
+		return points >= brahmaPlan.keepAt ||
+			dawnFind(s.You.Hand, "1121002") != nil && dawnFind(s.You.Hand, "2121011") != nil
 	}
 	// storm has keep_at=0 and follows genericKeepsHand.
 	return sources >= 2 || sources >= 1 && cheap >= 3
@@ -73,12 +76,6 @@ func (p *Policy) contenderMain(s state, opts map[string]game.DecisionCard) Decis
 				}
 			} else {
 				a, ok = p.fund(s, opts, m.move, m.cost)
-				if ok && (a.Action == "cast_spell" || a.Action == "use_item") && m.followUp == "fire-hit" && s.You.Hero != nil && opts[s.You.Hero.ID].CanUltimate {
-					activate := dawnAbility(s.You.Hero, "ultimate")
-					if !p.blocked[Fingerprint(activate)] {
-						return Decision{activate, "梵天在火焰法术命中前开启绝技"}
-					}
-				}
 			}
 			if ok {
 				return Decision{a, m.reason}
@@ -184,13 +181,18 @@ func (d dawnPosition) deployContender(moves *dawnMoves, c *card, score int) {
 	}
 }
 
+func (d dawnPosition) contenderSpellReady(c *card) bool {
+	if c == nil || c.Sorcery || !d.options[c.ID].CanCast || c.Scroll && !d.options[c.ID].CanUseItem {
+		return false
+	}
+	// Save the area scroll for a board with more than one enemy.
+	return c.Number != "2121112" || len(d.Opponent.units()) >= 2
+}
+
 func (d dawnPosition) contenderAttacks(moves *dawnMoves, plan *contenderPlan) {
 	d.directStrikes(moves)
 	for _, c := range append(d.You.spells(), d.You.Hand...) {
-		if c == nil || c.Sorcery || !d.options[c.ID].CanCast || c.Scroll && !d.options[c.ID].CanUseItem {
-			continue
-		}
-		if c.Number == "2121112" && len(d.Opponent.units()) < 2 {
+		if !d.contenderSpellReady(c) {
 			continue
 		}
 		for _, t := range d.options[c.ID].Targets {
