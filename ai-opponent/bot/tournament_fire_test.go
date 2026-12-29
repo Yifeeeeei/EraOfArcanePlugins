@@ -33,6 +33,61 @@ func TestFireSavesSetupForMultipleAttacks(t *testing.T) {
 	}
 }
 
+func TestFireRiderKeepsBothShotsAfterSetup(t *testing.T) {
+	for _, tc := range []struct {
+		name              string
+		ultimate, passion bool
+		fire              int
+	}{
+		{"ultimate", true, false, 5},
+		{"passion", false, true, 5},
+		{"both", true, true, 5},
+		{"enough for rider and both attacks", true, true, 6},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			e, p := contenderTable(t, TournamentFireProfileID)
+			ps := e.State.Players[0]
+			ps.Hero.IsHorizontal = true
+			ps.Hero.UltimateUsed = !tc.ultimate
+			ps.Elements["火"] = tc.fire
+			ball := put(t, e, fireBall, 0, 0, 0)
+			scroll := dawnTestCard("2121003", 0)
+			ps.Hand = []*game.CardInstance{dawnTestCard("1121109", 0), scroll}
+			ps.Deck = []*game.CardInstance{dawnTestCard("1011002", 0), dawnTestCard("1111001", 0)}
+			if tc.passion {
+				ps.Skills[1] = dawnTestCard(firePassion, 0)
+				ps.Skills[1].IsHorizontal = false
+				ps.Elements["火"]++
+			}
+			if tc.ultimate {
+				playDawnDecision(t, e, p, 0, "use_ability")
+			}
+			if tc.passion {
+				playDawnDecision(t, e, p, 0, "cast_spell")
+				if ps.Skills[1].Statuses[game.StatusAbilityDuration] == 0 {
+					t.Fatal("expected Passion before attacking")
+				}
+			}
+			// Rider costs three, Fireball one and the scroll two.
+			if tc.fire == 6 {
+				playDawnDecision(t, e, p, 0, "summon")
+				playDawnDecision(t, e, p, 0, "resolve_action")
+			}
+			if d := playDawnDecision(t, e, p, 0, "cast_spell"); d.Action.Data["instance_id"] != ball.InstanceID {
+				t.Fatalf("expected Fireball, got %+v", d)
+			}
+			if e.State.Phase == game.PhaseDefenseWindow {
+				if err := e.HandleAction(1, action("no_defend", nil)); err != nil {
+					t.Fatal(err)
+				}
+			}
+			if d := playDawnDecision(t, e, p, 0, "use_item"); d.Action.Data["instance_id"] != scroll.InstanceID {
+				t.Fatalf("expected the scroll, got %+v", d)
+			}
+		})
+	}
+}
+
 func TestFireVolleySharesBudgetAndReservesBoosts(t *testing.T) {
 	fire := func(n int) map[string]int { return map[string]int{"火": n} }
 	d := dawnPosition{available: fire(4), options: map[string]game.DecisionCard{}}

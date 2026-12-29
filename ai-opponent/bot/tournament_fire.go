@@ -175,6 +175,11 @@ func (d dawnPosition) tournamentFire(moves *dawnMoves, cycled map[string]bool) {
 		score := plan.body(d.state, c)
 		switch c.Number {
 		case "1121109":
+			// After setup, keep the planned opener (including its boosts)
+			// and a second shot affordable before paying for the rider.
+			if (armed || drawing) && chain && d.fireVolley(c.Cost, first) < 2 {
+				continue
+			}
 			if d.fireVolley(c.Cost, nil) > 0 && strike < 1000 {
 				score = max(score, strike+1)
 			} else if d.companions > 1 {
