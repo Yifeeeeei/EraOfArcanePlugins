@@ -91,7 +91,7 @@ func (p *Policy) thunderWarriorChoice(s state) Decision {
 	air, light, arcane, _ := thunderResources(s)
 	canPressure := warriorRow < 3 && warriorRow == frontRow && air+arcane >= 7 && len(s.Opponent.units()) > 0
 	selected := []string{}
-	for i := 0; i < s.Pending.Min; i++ {
+	for i := 0; i < s.Pending.Max; i++ {
 		reward := "air"
 		if i == 0 && front < 2 {
 			reward = "life"
