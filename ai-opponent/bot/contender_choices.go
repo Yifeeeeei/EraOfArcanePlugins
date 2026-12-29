@@ -100,13 +100,15 @@ func (p *Policy) contenderChoice(s state, opts map[string]game.DecisionCard) (De
 					score = 100
 				case "3121012":
 					score = 92
-				case "3121004", "3121003":
+				case "3121004":
 					score = 37
 				case firePassion:
-					if s.You.DeckCount > 0 {
+					// Prayer can see cooldown zero before a spent Passion
+					// stands up. Preserve a live draw engine and ready attacks.
+					if !c.Horizontal && s.You.DeckCount > 0 {
 						continue
 					}
-					score = 60
+					score = 96
 				default:
 					continue
 				}

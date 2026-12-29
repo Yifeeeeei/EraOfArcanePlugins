@@ -1,8 +1,9 @@
 package bot
 
 import (
-	"eraofarcane/game"
 	"sort"
+
+	"eraofarcane/game"
 )
 
 const (
@@ -12,19 +13,51 @@ const (
 	fireBall      = "3121001"
 )
 
+// Early/late learning preferences from observed, affordable alternatives.
+// Zero means no evidence. Apply only to skills already scored by the plan.
+var fireSkillPreference = map[string][2]int{
+	primalFlame: {137, 69},
+	fireBall:    {106, 0},
+	"3121002":   {52, 99},
+	"3121003":   {-7, 142},
+	"3121004":   {-61, -82},
+	firePassion: {-158, 55},
+	"3121012":   {-57, -82},
+	"3121015":   {137, -49},
+	"3121103":   {-90, -69},
+	"3121107":   {-61, -82},
+}
+
+// Selected together by paired self-play. Learning scales the preference
+// table in percent. The other values are additive action scores.
+var fireTuning = struct {
+	learn, opening, volley, cheap, passion, pressure int
+}{learn: 112, opening: 94, volley: 180, cheap: 72, passion: 2, pressure: 140}
+
 // Plan around the current spell costs. A ready scroll counts only if it has
 // a legal target and fits in the same budget as the rest of the sequence.
-func (d dawnPosition) fireVolley(extra map[string]int) int {
+func (d dawnPosition) fireVolley(extra map[string]int, first *dawnIntent) int {
+	count := 0
+	reserved := map[string]bool{}
+	if first != nil {
+		extra = plus(extra, first.cost)
+		if !d.payable(extra) {
+			return 0
+		}
+		count++
+		// A spell committed as a boost cannot be the next main attack.
+		reserved[text(first.move.Data["instance_id"])] = true
+		boosts, _ := first.move.Data["boost_ids"].([]any)
+		for _, id := range boosts {
+			reserved[text(id)] = true
+		}
+	}
 	var shots []map[string]int
 	for _, c := range append(d.You.spells(), d.You.Hand...) {
-		if c == nil || c.Category != "火" || c.Sorcery {
+		if !d.contenderSpellReady(c) || c.Category != "火" || reserved[c.ID] {
 			continue
 		}
-		o := d.options[c.ID]
-		if !o.CanCast || c.Scroll && !o.CanUseItem {
-			continue
-		}
-		for _, t := range o.Targets {
+		for _, t := range d.options[c.ID].Targets {
 			if t.Damage > 0 || len(t.Impacts) > 0 {
 				shots = append(shots, t.Cost)
 				break
@@ -32,7 +65,6 @@ func (d dawnPosition) fireVolley(extra map[string]int) int {
 		}
 	}
 	sort.SliceStable(shots, func(i, j int) bool { return sum(shots[i]) < sum(shots[j]) })
-	count := 0
 	for _, cost := range shots {
 		if next := plus(extra, cost); d.payable(next) {
 			extra = next
@@ -77,21 +109,43 @@ func fireRecipient(c *card) int {
 func (d dawnPosition) tournamentFire(moves *dawnMoves, cycled map[string]bool) {
 	plan := &brahmaPlan
 	skills := d.You.spells()
-	volley := d.fireVolley(nil)
+	volley := d.fireVolley(nil, nil)
 	growing := dawnFind(skills, primalFlame) != nil
 	hasFodder := dawnFind(skills, "3121103") != nil || dawnFind(skills, "3121012") != nil
 	donor, recipient := false, false
 	strike := 0
-	for _, m := range *moves {
-		if m.followUp == "fire-hit" && d.payable(m.cost) {
-			strike = max(strike, m.score)
+	var first *dawnIntent
+	hero := d.You.Hero
+	armed := hero != nil && hero.Statuses["梵天火焰命中"] > 0
+	passion := dawnFind(skills, firePassion)
+	drawing := passion != nil && passion.Statuses[game.StatusAbilityDuration] > 0
+	for i := range *moves {
+		m := &(*moves)[i]
+		if m.move.Action != "cast_spell" && m.move.Action != "use_item" {
+			continue
+		}
+		if m.score < 1000 {
+			if armed || drawing {
+				m.score += 360
+			} else if volley > 1 {
+				m.score += fireTuning.volley
+			}
+			if sum(m.cost) <= 1 {
+				m.score += fireTuning.cheap
+			}
+			if m.followUp != "fire-hit" {
+				m.score += fireTuning.pressure
+			}
+		}
+		if m.followUp == "fire-hit" && m.score > strike && d.payable(m.cost) {
+			strike, first = m.score, m
 		}
 	}
-	hero := d.You.Hero
-	// Generic brahma winds up only for a projected hit. The local deck can
-	// also use Passion before the volley, so arm both before the first hit.
-	if hero != nil && d.options[hero.ID].CanUltimate && volley >= 2 && strike > 0 && strike < 1000 {
-		moves.add(dawnAbility(hero, "ultimate"), nil, 870, "梵天在连击前开启绝技，命中后永久增加火焰负载")
+	// Do not spend the once-per-game ability on a lone early shot. Fund
+	// the draw spell only when the planned attack still fits afterwards.
+	chain := first != nil && strike < 1000 && d.fireVolley(nil, first) >= 2
+	if hero != nil && d.options[hero.ID].CanUltimate && chain {
+		moves.add(dawnAbility(hero, "ultimate"), nil, strike+3, "梵天在连击前开启绝技，命中后永久增加火焰负载")
 	}
 	for _, c := range skills {
 		if c == nil {
@@ -100,9 +154,8 @@ func (d dawnPosition) tournamentFire(moves *dawnMoves, cycled map[string]bool) {
 		o := d.options[c.ID]
 		donor = donor || fireDonor(c) > 0 && (c.Horizontal || c.Number == "3121107")
 		recipient = recipient || fireRecipient(c) > 0 && fireDonor(c) == 0
-		if c.Number == firePassion && o.CanCast && d.You.DeckCount > 0 && volley > 0 && d.fireVolley(o.UseCost) >= min(2, volley) {
-			score := plan.w(7) + plan.liking(d.state, c) - 6*sum(o.UseCost) + 500
-			moves.add(dawnCast(c, game.DecisionTarget{Type: "none"}, nil, nil), o.UseCost, score, "先释放激情之火，让后续命中补充手牌")
+		if c.Number == firePassion && o.CanCast && d.You.DeckCount > 0 && chain && d.fireVolley(o.UseCost, first) >= 2 {
+			moves.add(dawnCast(c, game.DecisionTarget{Type: "none"}, nil, nil), o.UseCost, strike+2, "先释放激情之火，让后续命中补充手牌")
 		}
 	}
 	for _, c := range d.You.Equipment {
@@ -122,7 +175,12 @@ func (d dawnPosition) tournamentFire(moves *dawnMoves, cycled map[string]bool) {
 		score := plan.body(d.state, c)
 		switch c.Number {
 		case "1121109":
-			if d.fireVolley(c.Cost) > 0 && strike < 1000 {
+			// After setup, keep the planned opener (including its boosts)
+			// and a second shot affordable before paying for the rider.
+			if (armed || drawing) && chain && d.fireVolley(c.Cost, first) < 2 {
+				continue
+			}
+			if d.fireVolley(c.Cost, nil) > 0 && strike < 1000 {
 				score = max(score, strike+1)
 			} else if d.companions > 1 {
 				continue
@@ -140,7 +198,7 @@ func (d dawnPosition) tournamentFire(moves *dawnMoves, cycled map[string]bool) {
 				continue
 			}
 		case "2111002":
-			if d.fireVolley(c.Cost) < 1 {
+			if d.fireVolley(c.Cost, nil) < 1 {
 				continue
 			}
 		case offeringTorch:
@@ -154,6 +212,13 @@ func (d dawnPosition) tournamentFire(moves *dawnMoves, cycled map[string]bool) {
 		d.deployContender(moves, c, score)
 	}
 	priority := plan.learnScores(d)
+	stage := planStage(d.state)
+	for id := range priority {
+		priority[id] += fireSkillPreference[id][stage] * fireTuning.learn / 100
+	}
+	if _, ok := priority[fireBall]; ok && stage == 0 && dawnFind(skills, fireBall) == nil {
+		priority[fireBall] += fireTuning.opening
+	}
 	// Local tournament cards. Reserve a sacrificial skill for Primal Flame
 	// and make a cheap receiver available before spending the torch.
 	if !growing && corrosionSpells(d.You) > 0 {
@@ -168,8 +233,8 @@ func (d dawnPosition) tournamentFire(moves *dawnMoves, cycled map[string]bool) {
 	if dawnFind(d.You.Hand, offeringTorch) != nil {
 		priority["3121107"] += 70
 	}
-	if d.You.DeckCount > 0 {
-		priority[firePassion] += 110
+	if d.You.DeckCount > 0 && (growing || volley >= 2) {
+		priority[firePassion] += fireTuning.passion
 	}
 	d.contenderLearn(moves, cycled, priority)
 }

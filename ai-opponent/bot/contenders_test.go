@@ -55,6 +55,10 @@ func TestContenderCoachOpeningsAndPlanStage(t *testing.T) {
 	if p.contenderKeep(cards("2121001", "1021001")) || !p.contenderKeep(cards("2121001", "1121006")) {
 		t.Fatal("Brahma must keep at nine points")
 	}
+	if !p.contenderKeep(cards(offeringTorch, "2121011", "1121002", "1121014")) ||
+		p.contenderKeep(cards("1011002", "2111002", "1021001", "2121001")) {
+		t.Fatal("keep the cantrip and Meteor pair, not a slow hand with only one source")
+	}
 	p.profile = AirAggroProfileID
 	s := cards("1321002", "1321002", "2321103")
 	if p.contenderKeep(s) {
