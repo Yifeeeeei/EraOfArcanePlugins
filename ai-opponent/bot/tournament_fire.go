@@ -106,12 +106,46 @@ func fireRecipient(c *card) int {
 	return score
 }
 
+// Positive scores are willing sacrifices. Only a mandatory prayer should
+// spend a live draw engine, a useful torch donor or a buffed attack.
+func primalExileScore(c *card, deckCount int) int {
+	if c.Sorcery || c.Attack <= c.PrintedAttack {
+		switch c.Number {
+		case "3121103":
+			return 100
+		case "3121012":
+			return 92
+		case "3121004":
+			return 37
+		case firePassion:
+			if c.Horizontal || deckCount == 0 {
+				return 96
+			}
+			return -96
+		}
+	}
+	return -max(fireRecipient(c), fireDonor(c)) - 65*max(0, c.Attack-c.PrintedAttack)
+}
+
+// Prayer sees only the remaining learned slots, never bound spells.
+func (d dawnPosition) primalFuel(replace string) (hasOther, hasFuel bool) {
+	for _, c := range d.You.Skills {
+		if c == nil || c.Number == primalFlame || c.Category != "火" || c.ID == replace {
+			continue
+		}
+		hasOther = true
+		if primalExileScore(c, d.You.DeckCount) > 0 {
+			return true, true
+		}
+	}
+	return hasOther, false
+}
+
 func (d dawnPosition) tournamentFire(moves *dawnMoves, cycled map[string]bool) {
 	plan := &brahmaPlan
 	skills := d.You.spells()
 	volley := d.fireVolley(nil, nil)
 	growing := dawnFind(skills, primalFlame) != nil
-	hasFodder := dawnFind(skills, "3121103") != nil || dawnFind(skills, "3121012") != nil
 	donor, recipient := false, false
 	strike := 0
 	var first *dawnIntent
@@ -221,13 +255,18 @@ func (d dawnPosition) tournamentFire(moves *dawnMoves, cycled map[string]bool) {
 	}
 	// Local tournament cards. Reserve a sacrificial skill for Primal Flame
 	// and make a cheap receiver available before spending the torch.
-	if !growing && corrosionSpells(d.You) > 0 {
+	hasOther, hasFodder := d.primalFuel("")
+	// There is no optional/mandatory flag before the first prayer. Prepare
+	// fuel before learning Primal Flame over a board of core spells.
+	prepare := !growing && hasOther && !hasFodder && dawnFind(d.You.Pool, primalFlame) != nil
+	if prepare {
+		delete(priority, primalFlame)
+	} else if !growing && corrosionSpells(d.You) > 0 {
 		priority[primalFlame] += 140
 	}
-	if growing && !hasFodder {
+	if (growing || prepare) && !hasFodder {
 		priority["3121103"] += 185
-	}
-	if !growing || hasFodder {
+	} else {
 		delete(priority, "3121103")
 	}
 	if dawnFind(d.You.Hand, offeringTorch) != nil {

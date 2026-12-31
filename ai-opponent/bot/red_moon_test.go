@@ -26,6 +26,52 @@ func moonScenario(t *testing.T, turn int, skills ...string) (*game.Engine, *Poli
 	return e, policies[0]
 }
 
+func TestRedMoonUsesAdvertisedFeastBinding(t *testing.T) {
+	e, p := moonScenario(t, 3, moonRite, moonPledge, moonWill, moonFeast)
+	ps := e.State.Players[0]
+	ps.Hero.IsHorizontal = true
+	for _, c := range ps.Skills {
+		if c != nil {
+			c.IsHorizontal = true
+		}
+	}
+	ps.Elements[model.ElementShadow] = 1
+	feast := ps.Skills[3]
+	obs, err := e.ObserveDecision(0)
+	if err != nil {
+		t.Fatal(err)
+	}
+	want := "per_turn"
+	if obs.Cards[feast.InstanceID].CanUltimate {
+		want = "ultimate"
+	}
+	for _, tc := range []struct {
+		ultimate, perTurn bool
+		want              string
+	}{
+		{true, true, "ultimate"}, {true, false, "ultimate"},
+		{false, true, "per_turn"}, {false, false, ""},
+	} {
+		obs.Cards[feast.InstanceID] = game.DecisionCard{CanUltimate: tc.ultimate, CanPerTurn: tc.perTurn}
+		d, ok, err := p.Next(obs)
+		if err != nil || !ok || text(d.Action.Data["ability_type"]) != tc.want ||
+			(tc.want == "" && d.Action.Action != "end_turn") {
+			t.Fatalf("flags %+v, decision %+v, error %v", tc, d, err)
+		}
+	}
+	d := playDawnDecision(t, e, p, 0, "use_ability")
+	if d.Action.Data["instance_id"] != feast.InstanceID || d.Action.Data["ability_type"] != want ||
+		e.State.PendingAction == nil || e.State.PendingAction.Type != "blood_feast_bind" || ps.Elements[model.ElementShadow] != 1 {
+		t.Fatalf("expected binding to await payment: %+v", d)
+	}
+	d = playDawnDecision(t, e, p, 0, "resolve_action")
+	if ids, _ := d.Action.Data["selected"].([]any); len(ids) != 1 || ids[0] != ps.Hero.InstanceID ||
+		number(asMap(d.Action.Data["payment"])[model.ElementShadow]) != 1 || ps.Elements[model.ElementShadow] != 0 ||
+		ps.Skills[3] != nil || len(ps.Hero.BoundSkills) != 1 || ps.Hero.BoundSkills[0] != feast || e.State.PendingAction != nil {
+		t.Fatalf("expected one binding to the hero for one shadow: %+v", d)
+	}
+}
+
 func TestRedMoonInvestsInPainBeforeRite(t *testing.T) {
 	e, p := moonScenario(t, 2, moonRite, moonPledge, moonWill)
 	owner := e.State.Players[0]

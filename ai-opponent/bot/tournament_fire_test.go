@@ -146,3 +146,89 @@ func TestPrimalFlameExilesSpentPassionAndPreservesReadySpells(t *testing.T) {
 		}
 	}
 }
+
+func TestPrimalFlameOnlyCoreSpellFollowsServerMinimum(t *testing.T) {
+	e, p := contenderTable(t, TournamentFireProfileID)
+	ps := e.State.Players[0]
+	flame := put(t, e, primalFlame, 0, 0, 0)
+	ball := dawnTestCard(fireBall, 0)
+	ball.AttackBonus = 3
+	ps.Skills[1] = ball
+	e.State.CurrentTurn = 1
+	ps.SkipNextDraw = true
+	if err := e.HandleAction(1, action("end_turn", nil)); err != nil {
+		t.Fatal(err)
+	}
+	pa := e.State.PendingAction
+	if pa == nil || pa.Type != "primal_divine_flame_exile" {
+		t.Fatalf("expected Primal Flame prayer, got %+v", pa)
+	}
+	d := playDawnDecision(t, e, p, 0, "resolve_action")
+	if pa.MinSelect == 0 {
+		if ps.Skills[1] != ball || flame.AttackBonus != 0 {
+			t.Fatalf("optional prayer should preserve the buffed Fireball: %+v", d)
+		}
+	} else if ps.Skills[1] != nil || flame.AttackBonus != 1 || flame.PowerBonus != 2 {
+		t.Fatalf("mandatory prayer failed to spend the only legal spell: %+v", d)
+	}
+}
+
+func TestPrimalFlameForcedChoiceProtectsBuffedAttacks(t *testing.T) {
+	p := Policy{profile: TournamentFireProfileID}
+	s := state{Pending: &pending{Type: "primal_divine_flame_exile", Min: 1, Max: 1}}
+	s.You.Skills = []*card{
+		{ID: "ball", Number: fireBall, Category: "火", PrintedAttack: 1, Attack: 4},
+		{ID: "ray", Number: "3121003", Category: "火", PrintedAttack: 1, Attack: 1},
+		{ID: "prayer", Number: "3121103", Category: "火", Sorcery: true},
+	}
+	for _, c := range s.You.Skills {
+		s.Pending.Candidates = append(s.Pending.Candidates, map[string]any{"instance_id": c.ID})
+	}
+	for _, want := range []string{"prayer", "ray", "ball"} {
+		d, ok := p.contenderChoice(s, nil)
+		ids, _ := d.Action.Data["selected"].([]any)
+		if !ok || len(ids) != 1 || ids[0] != want {
+			t.Fatalf("expected one mandatory exile of %s, got %+v", want, d)
+		}
+		s.Pending.Candidates = s.Pending.Candidates[:len(s.Pending.Candidates)-1]
+	}
+}
+
+func TestPrimalFlameLearnsFuelBeforeRiskingFireball(t *testing.T) {
+	e, p := contenderTable(t, TournamentFireProfileID)
+	ps := e.State.Players[0]
+	ps.Hero.IsHorizontal = true
+	ps.Elements["火"] = 12
+	ball := put(t, e, fireBall, 0, 0, 0)
+	ball.AttackBonus, ball.IsHorizontal = 3, true
+	ps.SkillPool = []*game.CardInstance{dawnTestCard(primalFlame, 0)}
+	if d := next(t, e, p, 0); d.Action.Action == "learn_skill" {
+		t.Fatalf("risked the only buffed Fireball: %+v", d)
+	}
+	ps.SkillPool = append(ps.SkillPool, dawnTestCard("3121103", 0))
+	playDawnDecision(t, e, p, 0, "learn_skill")
+	if ps.Skills[1].Card.Number != "3121103" {
+		t.Fatal("expected a willing sacrifice before learning Primal Flame")
+	}
+	playDawnDecision(t, e, p, 0, "learn_skill")
+	if ps.Skills[2].Card.Number != primalFlame {
+		t.Fatal("did not learn Primal Flame after preparing fuel")
+	}
+}
+
+func TestPrimalFlameCannotLearnByReplacingItsOnlyFuel(t *testing.T) {
+	d := dawnPosition{options: map[string]game.DecisionCard{
+		"flame": {CanLearn: true, LearnReplacementIDs: []string{"prayer", "ball"}},
+	}}
+	d.You.SkillSlots = 2
+	d.You.Skills = []*card{
+		{ID: "ball", Number: fireBall, Category: "火", PrintedAttack: 1, Attack: 4},
+		{ID: "prayer", Number: "3121103", Category: "火", Sorcery: true},
+	}
+	d.You.Pool = []*card{{ID: "flame", Number: primalFlame}}
+	var moves dawnMoves
+	d.contenderLearn(&moves, nil, map[string]int{primalFlame: 500})
+	if len(moves) != 0 {
+		t.Fatalf("replacement leaves only the buffed Fireball to exile: %+v", moves)
+	}
+}
