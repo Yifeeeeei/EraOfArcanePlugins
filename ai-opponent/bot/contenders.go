@@ -108,6 +108,11 @@ func (d dawnPosition) contenderLearn(moves *dawnMoves, cycled map[string]bool, p
 				if old == nil || cycled[id] || !old.Sorcery && (old.Attack > old.PrintedAttack || old.Number == primalFlame || d.options[id].CanCast) {
 					continue
 				}
+				if c.Number == primalFlame {
+					if other, fuel := d.primalFuel(id); other && !fuel {
+						continue
+					}
+				}
 				if rank := priorities[old.Number]; rank < lowest {
 					replace, lowest = id, rank
 				}

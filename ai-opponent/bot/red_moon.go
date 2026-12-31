@@ -289,8 +289,16 @@ func (d moonPosition) moonDevelop(moves *dawnMoves, cycled map[string]bool) {
 			}
 		}
 	}
-	if feast := dawnFind(d.You.Skills, moonFeast); feast != nil && d.slots <= 1 && d.options[feast.ID].CanPerTurn {
-		moves.add(dawnAbility(feast, "per_turn"), map[string]int{"暗": 1}, 640, "将鲜血盛宴绑定人物，腾出红月爆发的技能位")
+	if feast := dawnFind(d.You.Skills, moonFeast); feast != nil && d.slots <= 1 {
+		// Older servers advertise the same binding as a per-turn ability.
+		opt := d.options[feast.ID]
+		if opt.CanUltimate || opt.CanPerTurn {
+			kind := "ultimate"
+			if !opt.CanUltimate {
+				kind = "per_turn"
+			}
+			moves.add(dawnAbility(feast, kind), map[string]int{"暗": 1}, 640, "将鲜血盛宴绑定人物，腾出红月爆发的技能位")
+		}
 	}
 }
 
